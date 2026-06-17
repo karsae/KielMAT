@@ -955,6 +955,81 @@ def test_invalid_sampling_freq_pham_pt():
             sampling_freq_Hz=0,
         )
 
+# Tests for Bonci gait event detection algorithm
+from kielmat.modules.ged import BonciGaitEventDetection
+
+num_samples_ged = 2000
+fs_ged = 200
+t_ged = np.linspace(0, num_samples_ged / fs_ged, num_samples_ged)
+step_freq = 0.6  # ~0.6 steps/sec over 10s = 6 steps per side
+pelvis_x = np.full(num_samples_ged, 0.5)
+ged_data = pd.DataFrame(
+    {
+        "l_heel_POS_x": pelvis_x + 0.15 * np.sin(2 * np.pi * step_freq * t_ged),
+        "l_heel_POS_y": np.zeros(num_samples_ged),
+        "l_heel_POS_z": np.zeros(num_samples_ged),
+        "r_heel_POS_x": pelvis_x + 0.15 * np.sin(2 * np.pi * step_freq * t_ged + np.pi),
+        "r_heel_POS_y": np.zeros(num_samples_ged),
+        "r_heel_POS_z": np.zeros(num_samples_ged),
+        "l_psis_POS_x": pelvis_x,
+        "r_psis_POS_x": pelvis_x,
+    }
+)
+
+def test_ged_detect():
+    ged = BonciGaitEventDetection()
+    ged.detect(data=ged_data, sampling_freq_Hz=fs_ged, mm_to_m=False)
+
+
+def test_ged_output_columns():
+    ged = BonciGaitEventDetection()
+    ged.detect(data=ged_data, sampling_freq_Hz=fs_ged)
+    required = {"onset", "duration", "event_type", "tracking_system"}
+    assert required.issubset(ged.initial_contacts_.columns)
+
+
+def test_ged_event_types_valid():
+    ged = BonciGaitEventDetection()
+    ged.detect(data=ged_data, sampling_freq_Hz=fs_ged)
+    valid = {"initial_contact_left", "initial_contact_right"}
+    assert set(ged.initial_contacts_["event_type"].unique()).issubset(valid)
+
+
+def test_ged_both_sides_detected():
+    ged = BonciGaitEventDetection()
+    ged.detect(data=ged_data, sampling_freq_Hz=fs_ged)
+    types = ged.initial_contacts_["event_type"].unique()
+    assert "initial_contact_left" in types
+    assert "initial_contact_right" in types
+
+
+def test_ged_missing_side_does_not_crash():
+    ged = BonciGaitEventDetection()
+    data_one_side = ged_data.drop(
+        columns=["l_heel_POS_x", "l_heel_POS_y", "l_heel_POS_z"]
+    )
+    ged.detect(data=data_one_side, sampling_freq_Hz=fs_ged)
+    types = ged.initial_contacts_["event_type"].unique()
+    assert "initial_contact_left" not in types
+    assert "initial_contact_right" in types
+
+
+def test_ged_invalid_sampling_freq():
+    ged = BonciGaitEventDetection()
+    with pytest.raises(ValueError):
+        ged.detect(data=ged_data, sampling_freq_Hz=-1)
+
+
+def test_ged_invalid_data_type():
+    ged = BonciGaitEventDetection()
+    with pytest.raises(ValueError):
+        ged.detect(data=np.zeros((100, 8)), sampling_freq_Hz=fs_ged)
+
+
+def test_ged_returns_self():
+    ged = BonciGaitEventDetection()
+    result = ged.detect(data=ged_data, sampling_freq_Hz=fs_ged)
+    assert result is ged
 
 # Run the tests with pytest
 if __name__ == "__main__":
